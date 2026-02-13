@@ -8,7 +8,7 @@ struct Item {
 	float critChance = 0;
 	float critDamage = 0;
 	float percentPen = 0;
-	float damageAmplification = 0;
+	float damageAmplification = 1;
 	bool isUnique = false;
 
 	float health = 0;
@@ -20,6 +20,8 @@ struct Item {
 	float armour = 0;
 	float magicResist = 0;
 	float tenacity = 0;
+
+	bool isLegendary = false;
 
 	std::string itemGroup = "";
 };
@@ -53,6 +55,7 @@ constexpr Item makeInfinityEdge() {
 	item.critChance = 0.25f;
 	item.critDamage = 0.3f;
 	item.isUnique = true;
+	item.isLegendary = true;
 	return item;
 }
 
@@ -63,6 +66,7 @@ constexpr Item makeBloodThirster() {
 	item.attackDamage = 80.0f;
 	item.lifesteal = 0.15f;
 	item.isUnique = true;
+	item.isLegendary = true;
 	return item;
 }
 
@@ -76,6 +80,7 @@ constexpr Item makeEndlessHunger() {
 	item.tenacity = 0.2f;
 
 	item.isUnique = true;
+	item.isLegendary = true;
 	return item;
 }
 
@@ -89,6 +94,7 @@ constexpr Item makeBastionBreaker() {
 	item.abilityHaste = 15.f;
 
 	item.isUnique = true;
+	item.isLegendary = true;
 	return item;
 }
 
@@ -101,10 +107,11 @@ constexpr Item makeLordDominiksRegards() {
 	item.percentPen = 0.35f;
 	item.critChance = 0.25f;
 
-	item.damageAmplification = 1.15f;
+	//item.damageAmplification = 1.15f;
 
 	item.isUnique = true;
 	item.itemGroup = "Fatality";
+	item.isLegendary = true;
 	return item;
 }
 
@@ -120,6 +127,7 @@ constexpr Item makeHubrisWithKill() {
 
 	item.itemGroup = "Hubris";
 	item.isUnique = true;
+	item.isLegendary = true;
 	return item;
 }
 
@@ -127,9 +135,12 @@ constexpr Item makeImmortalSheildbow() {
 	Item item{};
 	item.name = "Immortal Sheildbow";
 	item.cost = 3000;
+
 	item.attackDamage = 55.0f;
 	item.critChance = 0.25f;
 	item.isUnique = true;
+
+	item.isLegendary = true;
 	return item;
 }
 
@@ -140,6 +151,7 @@ constexpr Item makeStormrazer() {
 	item.attackDamage = 50.0f;
 	item.critChance = 0.25f;
 	item.isUnique = true;
+	item.isLegendary = true;
 	return item;
 }
 
@@ -155,6 +167,7 @@ constexpr Item makeHubris() {
 	item.isUnique = true;
 
 	item.itemGroup = "Hubris";
+	item.isLegendary = true;
 	return item;
 }
 
@@ -166,8 +179,10 @@ constexpr Item makeCollector() {
 	item.attackDamage = 50.0f;
 	item.flatPen = 10.0f;
 	item.critChance = 0.25f;
+	item.damageAmplification = 1.f / 0.95f;
 
 	item.isUnique = true;
+	item.isLegendary = true;
 	return item;
 }
 
@@ -179,6 +194,7 @@ constexpr Item makeEssenceReaver() {
 	item.critChance = 0.25f;
 	item.abilityHaste = 20.0f;
 	item.isUnique = true;
+	item.isLegendary = true;
 	return item;
 }
 

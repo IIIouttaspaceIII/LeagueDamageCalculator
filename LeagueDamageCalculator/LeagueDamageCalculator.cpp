@@ -232,8 +232,9 @@ struct Target {
 			return damage.damage;
 		}
 		const float resists = getResists(level, damage.type);
-		float effectiveResists = damage.type == DamageType::Physical ? resists * (1 - damage.percentArmourPen) - damage.flatArmourPen : resists;
-		effectiveResists = std::max(effectiveResists, 0.0f); // Resists can't be negative for damage calculation apparently
+		float effectiveResists = damage.type == DamageType::Physical ? resists * (1 - damage.percentArmourPen) - damage.flatArmourPen : resists; 
+		// when trying against dummy lethality couldn't bring resists can't be negative for damage calculation apparently
+		effectiveResists = std::max(effectiveResists, 0.0f);
 		float damageMultiplier = effectiveResists > 0 ? 100.0f / (100.0f + effectiveResists) : 2.0f - (100.0f / (100.0f - effectiveResists));
 		return damage.damage * damageMultiplier;
 	}
@@ -252,6 +253,13 @@ public:
 	virtual float getAdIncrease(const Character& character, const std::vector<Item>& items) const {
 		// Return the current AD increase provided by the rune based on its stacks or effects
 		return 0;
+	}
+};
+
+class CashbackRune : public Rune {
+	public:
+	CashbackRune() {
+		name = "CashbackRune";
 	}
 };
 
@@ -354,6 +362,16 @@ public:
 		runes.push_back(std::make_unique<RuneType>(std::forward<args>(arguments)...));
 	}
 
+	template<typename RuneType, typename = std::enable_if_t<std::is_base_of<Rune, RuneType>::value>>
+	bool searchForRune() {
+		for (const auto& rune : runes) {
+			if (dynamic_cast<RuneType*>(rune.get()) != nullptr) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	const CharacterLevel& getLevel() const {
 		return level;
 	}
@@ -380,13 +398,14 @@ public:
 
 		float characterAd = currentAd;
 		Item combinedItem = { "combined", 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+		combinedItem.damageAmplification = 1.f;
 		for (const auto& item : itemsWithBoots) {
 			combinedItem.attackDamage += item.attackDamage;
 			combinedItem.flatPen += item.flatPen;
 			combinedItem.critChance += item.critChance;
 			combinedItem.critDamage += item.critDamage;
 			combinedItem.percentPen += item.percentPen;
-			combinedItem.damageAmplification += item.damageAmplification;
+			combinedItem.damageAmplification *= item.damageAmplification;
 		}
 		const Ability& abilityRef = getAbility(ability);
 		// Cap crit chance at 100%
@@ -397,7 +416,9 @@ public:
 				
 			rune->onHit(*this, abilityRef);
 		}
-		return abilityRef.calculateDamage(combinedItem, abilityLevel, level, characterAd);
+		Damage damage = abilityRef.calculateDamage(combinedItem, abilityLevel, level, characterAd);
+		damage.damage *= combinedItem.damageAmplification;
+		return damage;
 	}
 };
 
@@ -498,12 +519,12 @@ float calculateComboDamage(Character& character, const Combo& combo, const std::
 }
 
 template<typename Func>
-void runOnEveryComboUpToGold(std::vector<Item> items, const int maxGold, Func func) {
+void runOnEveryComboUpToGold(bool hasCashback,std::vector<Item> items, const int maxGold, const int maxItems, Func func) {
 	std::vector<Item> currentCombo;
 	std::set<std::string> seenCombos; // To avoid processing the same combination multiple times
 	std::function<void(size_t, int)> backtrack = [&](size_t index, int currentGold) {
 		if (currentGold > maxGold) return;
-		if (currentCombo.size() > 6) return;
+		if (currentCombo.size() > maxItems) return;
 		std::string hash = getHash(currentCombo);
 		if (seenCombos.find(hash) != seenCombos.end()) return;
 		func(currentCombo);
@@ -520,8 +541,19 @@ void runOnEveryComboUpToGold(std::vector<Item> items, const int maxGold, Func fu
 				}
 				if (skip) continue;
 			}
+
+			const int itemCost = items[i].cost;
+			int newGoldSpent = currentGold + itemCost;
+			if (newGoldSpent > maxGold) {
+				continue;
+			}
+			if (hasCashback && items[i].isLegendary) {
+				// If we have a cashback rune, we need to consider the gold we get back from purchasing this item
+				newGoldSpent -= itemCost * 0.075f; // Assuming a 7.5% cashback, adjust as needed
+			}
+
 			currentCombo.push_back(items[i]);
-			backtrack(i + !!items[i].isUnique, currentGold + items[i].cost);
+			backtrack(i + !!items[i].isUnique, newGoldSpent);
 			currentCombo.pop_back();
 		}
 	};
@@ -580,8 +612,9 @@ struct ComboResultTop {
 };
 ComboResultTop calculateHighestDamageWithMaxGold(Character& character, const Combo& combo, const Target& target, const int maxGold, CharacterLevel& level, const int maxResults) {
 	ComboResultTop result = {};
-
-	runOnEveryComboUpToGold(allItems, maxGold, [&](std::vector<Item> items) {
+	const auto maxItems = 6;
+	bool hasCashback = character.searchForRune<CashbackRune>();
+	runOnEveryComboUpToGold(hasCashback, allItems, maxGold, maxItems, [&](std::vector<Item> items) {
 			float damage = calculateComboDamage(character, combo, items, target, level);
 			result.addResult({items, damage}, maxResults);
 		});
@@ -589,15 +622,15 @@ ComboResultTop calculateHighestDamageWithMaxGold(Character& character, const Com
 }
 
 
-void printHighestDamgeWithGoldAndLevel(Character& character, const Combo& combo, const Target& target, const int maxGold, CharacterLevel& level) {
+ComboResult printHighestDamgeWithGoldAndLevel(Character& character, const Combo& combo, const Target& target, const int maxGold, CharacterLevel& level, const ComboResult& previousBest) {
 	const auto maxResults = 10;
 	ComboResultTop results = calculateHighestDamageWithMaxGold(character, combo, target, maxGold, level, maxResults);
 	if (results.results.size() < maxResults) {
 		//std::cout << "Not enough combinations found with max " << maxGold << " gold and level " << level.level << " against armour " << target.getResists(level, DamageType::Physical) << " to display top 5 results.\n";
-		return; // Skip the result with no items, it's not useful information and just clutters the output
+		return results.results.size() > 0 ? results.results[0] : ComboResult{}; // Skip the result with no items, it's not useful information and just clutters the output
 	}
 	results.sortByCost();
-	std::cout << "Top damage combinations with max " << maxGold << " gold and level " << level.level << " against armour " << target.getResists(level, DamageType::Physical) << ":\n";
+	std::cout << "Top damage combinations with max " << maxGold << " gold and level " << level.level << " against armour " << target.getResists(level, DamageType::Physical) << ": (Previous was " << (previousBest.items.size() > 0 ? previousBest.damage : 0) << " with " << (previousBest.items.size() > 0 ? ((results.results.size() > 0 ? results.results[0].damage : 0) - previousBest.damage) / previousBest.damage * 100.f : 0) << "% increase)\n";
 	const float maxDamage = results.results.size() > 0 ? results.results[0].damage : 0;
 	for (const auto& result : results.results) {
 		std::cout << "Damage: " << (int)result.damage << " (" << (int)((result.damage / maxDamage) * 100.f) << "% of max damage) ";
@@ -612,6 +645,8 @@ void printHighestDamgeWithGoldAndLevel(Character& character, const Combo& combo,
 		std::cout << std::endl;
 	}
 	std::cout << std::endl;
+	//We also return the highestDamage result so we can use it for other comparisons if needed
+	return results.results.size() > 0 ? results.results[0] : ComboResult{};
 }
 
 void printCompareDamageWithItemSets(Character& character, const Combo& combo, const Target& target, const std::vector<std::vector<Item>>& itemSets, CharacterLevel& level) {
@@ -736,18 +771,21 @@ int main()
 	samira.addRune<JackOfAllTradesRune>();
 	samira.addRune<StatRune>();
 	samira.addRune<StatRune>();
+	samira.addRune<CashbackRune>();
 
 	CharacterLevel level{ 6 };
 
 	Target target = { "target", 26.0f, 30, 105.9, 52.1 };
+	Target tankTarget = { "target", 26.0f + 30, 30 + 3, 105.9 * 2.5, 52.1 * 6 };
 
 	const float maxGold = 30000;
 	float experience = 420;
+	ComboResult previousBest{};
 	for (float i = 300; i <= maxGold; i *= 1.11f) {
 		experience*= 1.099f;
 		level = getCharacterLevel(experience);
 
-		printHighestDamgeWithGoldAndLevel(samira, selectedCombo, target, (const int)i, level);
+		previousBest = printHighestDamgeWithGoldAndLevel(samira, selectedCombo, target, (const int)i, level, previousBest);
 	}
 	return 0;
 };
