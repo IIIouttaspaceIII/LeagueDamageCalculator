@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="LeagueDamageCalculator/LeagueDamageCalculator.vcxproj" Id="dd24391f-4eee-40ae-ba45-2df67daf4549" />
+</Solution>
